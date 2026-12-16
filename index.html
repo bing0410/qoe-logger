@@ -17,6 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="offline/view.css">
 <style>
 /* Layout: one phone-width column; status chips → two instrument readouts → controls → log. Numbers in mono, everything else in Plex Sans + system CJK. */
 :root{
@@ -133,6 +134,10 @@ button:disabled{opacity:.5;cursor:default}
 .nsCard a{color:var(--accent);font-weight:500}
 
 details.about{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+details.offline{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+details.offline>summary{cursor:pointer;font-weight:600}
+details.offline>summary small{font-weight:400;color:var(--muted);margin-left:8px}
+details.offline[open]>summary{margin-bottom:12px}
 details.about summary{cursor:pointer;font-weight:600}
 details.about ul{margin:10px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 code{font-family:var(--mono);font-size:.92em;background:var(--sunk);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
@@ -222,6 +227,11 @@ code{font-family:var(--mono);font-size:.92em;background:var(--sunk);padding:1px 
     <div class="track"><i id="usageBar"></i></div>
   </div>
 
+  <details class="offline" id="offline">
+    <summary>離線推薦<small>沒網路也能用</small></summary>
+    <div id="offlineMount"></div>
+  </details>
+
   <section class="section-h">
     <h2>最近紀錄</h2>
     <span class="small muted">已存 <span class="num" id="count">0</span> 筆</span>
@@ -250,6 +260,7 @@ code{font-family:var(--mono);font-size:.92em;background:var(--sunk);padding:1px 
       <li><b>速度</b>：瀏覽器回報的 GNSS 速度；沒有時用前後兩個定位點的距離 ÷ 時間推算（兩點精度都要在 30 m 內），紀錄裡會標明來源。</li>
       <li><b>失敗也記</b>：逾時、斷線都會存成一筆失敗紀錄，這些是訊號死角的證據。</li>
       <li><b>注意</b>：量測前請關 Wi-Fi；iPhone 鎖定螢幕或切到別的 app 後網頁會暫停。</li>
+      <li><b>離線推薦</b>：打開「離線推薦」時才開始用 GPS，地圖存在手機裡，位置只在這個頁面計算，不會記錄或上傳。連續 3 次測試失敗會自動打開，改找最容易連上的地方。</li>
     </ul>
   </details>
   <p class="foot num" id="ver"></p>
@@ -355,7 +366,7 @@ code{font-family:var(--mono);font-size:.92em;background:var(--sunk);padding:1px 
 
 /* ---------- constants ---------- */
 const SERVER = 'https://speed.cloudflare.com';
-const APP = '0.3.0';
+const APP = '0.4.0';
 const SCHEMA = 1;
 const UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbzZUNwIk6htWI2bfa-lGf69772NWyn49qkc0kS5WrBunp9lShw1z8Un2ekftJi2KRZ0/exec';
 const UPLOAD_BATCH = 400;
@@ -530,9 +541,43 @@ async function save(type, extra) {
   await dbPut(rec);
   S.count++;
   if (type === 'rtt' || type === 'tput') { S.recent.unshift(rec); if (S.recent.length > 40) S.recent.length = 40; S.logDirty = true; }
+  if (type === 'rtt' || type === 'tput') offlineReport(!!(extra[type] && extra[type].ok));
   render();
   return rec;
 }
+
+/* ---------- offline recommendation (offline/: copied from the team repo's clients/offline_reco) ----------
+   Loaded only when the card is opened (or after 3 failed tests in a row), so the view's GPS does not run otherwise.
+   The view keeps the map in IndexedDB and its position stays in the page; nothing of it is recorded or uploaded. */
+const OFF = { loaded: false, fails: 0 };
+function offlineCarrier() { const c = P && CARRIERS[P.carrier]; return c && c.mcc ? c.mcc + '-' + c.mnc : null; }
+function syncOfflineCarrier() {
+  const code = offlineCarrier();
+  if (code && window.qoeOfflineReco) window.qoeOfflineReco.setCarrier(code).catch(() => {});
+}
+function openOffline() {
+  if (OFF.loaded) return;
+  OFF.loaded = true;
+  const el = document.createElement('div');
+  el.setAttribute('data-qoe-offline-reco', '');
+  el.dataset.maps = 'offline/maps/';
+  const code = offlineCarrier();
+  if (code) el.dataset.carrier = code;
+  $('offlineMount').replaceChildren(el);
+  import('./offline/view.js').catch(() => {
+    OFF.loaded = false;
+    $('offlineMount').textContent = '離線推薦載入失敗：請連上網路，重新打開網頁一次（之後沒網路也能用）。';
+  });
+}
+function offlineReport(ok) {
+  OFF.fails = ok ? 0 : OFF.fails + 1;
+  if (window.qoeOfflineReco) window.qoeOfflineReco.reportTestResult(ok);
+  else if (OFF.fails >= 3 && !$('offline').open) $('offline').open = true;   // opens the card; the failures are replayed on ready
+}
+window.addEventListener('qoeofflinereco:ready', (e) => {
+  for (let i = 0; i < Math.min(OFF.fails, 3); i++) e.detail.reportTestResult(false);
+});
+$('offline').addEventListener('toggle', () => { if ($('offline').open) openOffline(); });
 
 /* ---------- geolocation ---------- */
 function startGeo() {
@@ -1076,6 +1121,7 @@ $('settingsForm').addEventListener('submit', (e) => {
   const prevRat = P.ratPref || 'auto';
   Object.assign(P, { platform: $('sPlatform').value || P.platform, carrier: sel ? sel.value : P.carrier, plan5g: parsePlan($('sPlan5g').value), ratPref: $('sRat').value, member: memberOf($('sMemberSel'), $('sMember')) || P.member, model: $('sModel').value.trim() });
   lsSet('qoe.profile', P);
+  syncOfflineCarrier();
   if (S.running && P.ratPref !== prevRat) save('session', { event: 'rat', rat_pref: P.ratPref });
   lsSet('qoe.key', $('sKey').value.trim()); S.up.err = null; S.nextUpload = Date.now() + 1000;
   if (usedBytes() < budgetBytes()) S.budgetHit = false;

@@ -66,3 +66,4 @@ loc: { lat, lon, acc, alt, alt_acc, speed, speed_src, speed_acc, heading, ts, fi
 - `sw.js`：離線快取，只快取本站檔案，不碰量測請求
 - `manifest.webmanifest`、`icon-*.png`：加入主畫面用
 - `server/Code.gs`：上傳端點（Google Apps Script）
+- `offline/`：離線推薦畫面（`reco.js`、`view.js`、`view.css`，從組內 repo 的 `clients/offline_reco/` 複製，改那邊再複製過來）。地圖放 `offline/maps/offline_map_<MCC-MNC>.json`，只放組內 `twin/offline_map.py` 產生的檔案。網頁上按「離線推薦」才載入、才開 GPS；地圖存在手機的 IndexedDB，位置只在頁面裡計算，不記錄也不上傳。
