@@ -1,7 +1,8 @@
 // Offline shell for 網路體驗記錄器. Only same-origin files are cached;
 // requests to the measurement server are never touched, so they always hit the network.
-const CACHE = 'qoe-shell-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
+const CACHE = 'qoe-shell-v2';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
+  './offline/view.js', './offline/view.css', './offline/reco.js'];   // offline recommendation; its maps live in IndexedDB
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
